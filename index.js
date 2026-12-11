@@ -71,19 +71,17 @@ function getHeight_nolandfill(x, z) {
 }
 
 function aggiungiAssiEScala(scene, width, depth, maxHeight, baseQuota) {
-    // 1. Assi colorati standard nell'origine (0, 0, 0):
-    // Rosso = X, Verde = Y (altezza), Blu = Z
+    // 1. Assi nell'origine (0, 0, 0): Rosso = X, Verde = Y, Blu = Z (Quota)
     const axesHelper = new THREE.AxesHelper(Math.max(width, depth) + 20);
     scene.add(axesHelper);
 
-    // 2. Griglia a terra alla base (y = 0) con suddivisioni ogni 10 unità
+    // 2. Griglia a terra ruotata sul piano XY (quota Z = 0)
     const gridSize = Math.max(width, depth);
     const gridHelper = new THREE.GridHelper(gridSize, gridSize / 10, 0x444444, 0x888888);
-    // GridHelper nasce centrato in (0,0,0), lo spostiamo per farlo partire da (0,0,0) fino a (350,0,350)
-    gridHelper.position.set(gridSize / 2, 0, gridSize / 2);
+    gridHelper.rotation.x = Math.PI / 2; // Ruota la griglia dal piano XZ al piano XY
+    gridHelper.position.set(gridSize / 2, gridSize / 2, 0);
     scene.add(gridHelper);
 
-    // 3. Funzione interna per disegnare etichette di testo 3D (Sprite)
     function creaEtichetta(testo, x, y, z, colore = '#000000') {
         const canvas = document.createElement('canvas');
         const ctx = canvas.getContext('2d');
@@ -100,27 +98,27 @@ function aggiungiAssiEScala(scene, width, depth, maxHeight, baseQuota) {
         const spriteMaterial = new THREE.SpriteMaterial({ map: texture, depthTest: false });
         const sprite = new THREE.Sprite(spriteMaterial);
         sprite.position.set(x, y, z);
-        sprite.scale.set(24, 6, 1); // Dimensione visiva dell'etichetta nella scena
+        sprite.scale.set(24, 6, 1);
         scene.add(sprite);
     }
 
-    // Etichette lungo l'asse X (ogni 50 unità)
-    creaEtichetta('ASSE X', width + 15, 2, 0, '#cc0000');
+    // Etichette lungo l'asse X (Rosso - ora cresce verso destra!)
+    creaEtichetta('ASSE X', width + 15, 0, 2, '#cc0000');
     for (let x = 0; x <= width; x += 50) {
-        creaEtichetta(`${x}`, x, -3, -5, '#990000');
+        creaEtichetta(`${x}`, x, -8, 0, '#990000');
     }
 
-    // Etichette lungo l'asse Z (ogni 50 unità)
-    creaEtichetta('ASSE Z', 0, 2, depth + 15, '#0000cc');
-    for (let z = 50; z <= depth; z += 50) {
-        creaEtichetta(`${z}`, -8, -3, z, '#000099');
+    // Etichette lungo l'asse Y (Verde - cresce verso l'interno/nord)
+    creaEtichetta('ASSE Y', 0, depth + 15, 2, '#006600');
+    for (let y = 50; y <= depth; y += 50) {
+        creaEtichetta(`${y}`, -10, y, 0, '#005500');
     }
 
-    // Etichette verticali lungo l'asse Y (mostra sia l'altezza relativa che la quota reale)
-    creaEtichetta('QUOTA (Y)', 0, maxHeight + 8, 0, '#006600');
-    for (let y = 0; y <= maxHeight; y += 10) {
-        const quotaReale = Math.round(baseQuota + y);
-        creaEtichetta(`${y}m (${quotaReale})`, -14, y, -5, '#005500');
+    // Etichette verticali lungo l'asse Z (Blu - Quota)
+    creaEtichetta('QUOTA (Z)', 0, 0, maxHeight + 8, '#0000cc');
+    for (let z = 0; z <= maxHeight; z += 10) {
+        const quotaReale = Math.round(baseQuota + z);
+        creaEtichetta(`${z}m (${quotaReale})`, -14, -8, z, '#000099');
     }
 }
 
@@ -136,10 +134,16 @@ async function main() {
 	const near = 0.1;
 	const far = 1000;
 	const camera = new THREE.PerspectiveCamera( fov, aspect, near, far );
-	camera.position.set( - cellSize * .3, cellSize * .8, - cellSize * .3 );
+	
+	// Dice a Three.js che l'asse Z è quello verticale ("alto")!
+	camera.up.set( 0, 0, 1 ); 
+	
+	// Posizione: X = -60, Y = -60 (davanti all'origine), Z = 160 (in alto in quota)
+	camera.position.set( -60, -60, 160 );
 
 	const controls = new OrbitControls( camera, canvas );
-	controls.target.set( cellSize / 2, cellSize / 3, cellSize / 2 );
+	// Guarda il centro della mappa (X=175, Y=175, Z=10)
+	controls.target.set( 175, 175, 10 );
 	controls.update();
 
 	const scene = new THREE.Scene();
@@ -171,26 +175,26 @@ async function main() {
     let index = 0;
 	let index1 = 0;
 
-    for (let x = 0; x < width; x++) {
-        for (let z = 0; z < depth; z++) {
-            const h = getHeight(x, z);
-			const h_nolandfill = getHeight_nolandfill(x, z);
-			
-            dummy.position.set(x, h_nolandfill / 2, z);
-            dummy.scale.set(1, h_nolandfill, 1);
+	for (let x = 0; x < width; x++) {
+        for (let y = 0; y < depth; y++) { // Ora è Y!
+            const h = getHeight(x, y);
+            const h_nolandfill = getHeight_nolandfill(x, y);
+            
+            // Posizione (X, Y, Quota) e scala sull'asse Z
+            dummy.position.set(x, y, h_nolandfill / 2);
+            dummy.scale.set(1, 1, h_nolandfill);
 
             dummy.updateMatrix();
             instancedMesh.setMatrixAt(index++, dummy.matrix);
-			if (h> h_nolandfill){
-				const deltah = h - h_nolandfill;
-				//add a second voxel with landfill material
-				dummy.position.set(x, h_nolandfill + deltah / 2, z);
-            	dummy.scale.set(1, deltah, 1);
+            
+            if (h > h_nolandfill) {
+                const deltah = h - h_nolandfill;
+                dummy.position.set(x, y, h_nolandfill + deltah / 2);
+                dummy.scale.set(1, 1, deltah);
 
-            	dummy.updateMatrix();
-				instancedMesh_landfill.setMatrixAt(index1++, dummy.matrix);
-			}
-
+                dummy.updateMatrix();
+                instancedMesh_landfill.setMatrixAt(index1++, dummy.matrix);
+            }
         }
     }
 
